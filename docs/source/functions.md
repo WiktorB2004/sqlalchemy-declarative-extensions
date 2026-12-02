@@ -64,11 +64,50 @@ The base `Function` provides only the most common subset of options.
 Function comparison logic now supports parsing and comparing function parameters (including name and type)
 and various dialect-specific characteristics:
 
-*   **PostgreSQL:** `LANGUAGE`, `VOLATILITY`, `SECURITY`, `RETURNS TABLE(...)` syntax.
+*   **PostgreSQL:** `LANGUAGE`, `VOLATILITY`, `SECURITY`, `SET` (`config`), `RETURNS TABLE(...)` syntax.
 *   **MySQL:** `DETERMINISTIC`, `DATA ACCESS`, `SECURITY`.
 
 The comparison logic handles normalization (e.g., mapping `integer` to `int4` in PostgreSQL) to ensure
 accurate idempotency checks during Alembic autogeneration.
+```
+
+## Configuration parameters (PostgreSQL)
+
+The PostgreSQL `Function` and `Procedure` accept `config`, rendered as
+`SET name = value` clauses. The parameter is set when the function is entered and
+restored when it exits.
+
+This is most commonly used to pin the `search_path` of a `SECURITY DEFINER`
+function, as recommended by the PostgreSQL docs on
+[writing SECURITY DEFINER functions safely](https://www.postgresql.org/docs/current/sql-createfunction.html#SQL-CREATEFUNCTION-SECURITY):
+
+```python
+from sqlalchemy_declarative_extensions.dialects.postgresql import Function
+
+Function(
+    "my_definer_function",
+    "...",
+    returns="void",
+    language="plpgsql",
+    security="definer",
+    config={"search_path": ["pg_catalog", "pg_temp"], "statement_timeout": "5s"},
+)
+```
+
+Values are plain, not SQL: the library quotes them. A string (or number) is a single
+value. List-valued settings, such as `search_path` or `temp_tablespaces`, take a list
+of elements; a string containing a comma is rejected for them, to avoid it being
+interpreted as a single element.
+
+```{note}
+* Names are compared case-insensitively. Values are compared as written, since that
+  is how PostgreSQL stores them, e.g. `"64MB"` and `65536` are different values.
+* Settings present on a function in the database but not declared are reported as a
+  difference. Updates use `CREATE OR REPLACE`, which resets any setting not
+  included in the statement.
+* `SET ... FROM CURRENT` is not supported, since PostgreSQL stores the resolved value.
+* A function with `SET` clauses is not inlined by the planner (relevant for small
+  `LANGUAGE sql` functions).
 ```
 
 ```{eval-rst}
